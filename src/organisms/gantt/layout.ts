@@ -2,7 +2,7 @@ import type { HTMLAnchorAttributes } from 'svelte/elements'
 import type { DuckMood } from '../../atoms/duck-icon/DuckIcon.svelte'
 
 export type GanttStatus = 'todo' | 'doing' | 'done'
-export type GanttSegmentKind = 'working' | 'needs-you' | 'on-hold'
+export type GanttSegmentKind = 'working' | 'on-hold'
 
 export interface GanttLane {
   id: string
@@ -326,7 +326,6 @@ export type GanttLayout = ReturnType<typeof layoutGantt>
 
 export const segmentLabel: Record<GanttSegmentKind, string> = {
   working: 'Working',
-  'needs-you': 'Needs you',
   'on-hold': 'On hold',
 }
 
