@@ -9,11 +9,10 @@
 
   let { segments }: Props = $props()
 
-  const order: GanttSegmentKind[] = ['working', 'needs-you', 'on-hold']
+  const order: GanttSegmentKind[] = ['working', 'on-hold']
   const sorted = $derived([...segments].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind)))
   const kindClass: Record<GanttSegmentKind, string> = {
     working: 'bg-ink',
-    'needs-you': 'bg-brand',
     'on-hold': 'on-hold bg-popover',
   }
 </script>
@@ -24,7 +23,6 @@
     class={cn(
       'pointer-events-none absolute inset-y-0 flex min-w-px items-center justify-center overflow-hidden',
       kindClass[segment.kind],
-      segment.kind === 'needs-you' && 'border-2 border-ink',
       segment.kind === 'on-hold' && 'border-2 border-dashed border-ink',
     )}
     style:left={segment.left}
