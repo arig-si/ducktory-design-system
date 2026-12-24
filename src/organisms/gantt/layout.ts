@@ -343,6 +343,19 @@ export function summarizeSegments(segments: PlacedSegment[], labels = segmentLab
   })
 }
 
+export function joinWorking(segments: PlacedSegment[]): PlacedSegment[] {
+  const joined: PlacedSegment[] = []
+  for (const segment of segments.filter((s) => s.kind === 'working').sort((a, b) => a.x - b.x)) {
+    const last = joined.at(-1)
+    if (last && segment.x - (last.x + last.width) < 1) {
+      last.width = Math.max(last.width, segment.x + segment.width - last.x)
+    } else {
+      joined.push({ ...segment })
+    }
+  }
+  return joined
+}
+
 export function routeLink(from: PlacedTask, to: PlacedTask, m: Metrics): string {
   const x1 = from.x + from.width
   const y1 = from.y + m.barHeight / 2

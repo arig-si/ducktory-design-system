@@ -8,6 +8,7 @@
   import {
     formatClock,
     formatDate,
+    joinWorking,
     layoutGantt,
     NOW_FLAG_ROOM,
     segmentLabel,
@@ -363,7 +364,12 @@
                       'absolute z-10 flex cursor-pointer items-center overflow-hidden rounded-md text-left text-caption font-semibold whitespace-nowrap no-underline',
                       'transition-[opacity,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                       placed.segments
-                        ? cn('p-0', task.status ? 'bg-background' : 'border border-sand-500 bg-sand-200')
+                        ? cn(
+                            'p-0',
+                            task.status === 'todo' && statusClass.todo,
+                            !task.status && 'border border-sand-500 bg-sand-200',
+                            task.status && task.status !== 'todo' && 'bg-background',
+                          )
                         : cn(placed.width >= 24 && 'px-2.5', statusClass[task.status ?? 'todo']),
                       conflicted.has(task.id) && 'ring-2 ring-destructive ring-offset-2 ring-offset-background',
                       selectedId === task.id && 'shadow-md ring-2 ring-ink ring-offset-2 ring-offset-background',
@@ -379,16 +385,16 @@
                     onfocusout={() => (hoveredId = null)}
                     onclick={() => onTaskSelect?.(task)}
                   >
-                    {#if placed.segments}
+                    {#if placed.segments && !task.status}
+                      <GanttSegments
+                        segments={placed.segments.map((s) => ({ kind: s.kind, left: `${s.x - 1}px`, width: `${s.width}px` }))}
+                      />
+                    {:else if placed.segments && task.status !== 'todo'}
                       <GanttSegments
                         status={task.status}
-                        segments={placed.segments.map((s) => ({
-                          kind: s.kind,
-                          left: `${task.status ? s.x : s.x - 1}px`,
-                          width: `${s.width}px`,
-                        }))}
+                        segments={joinWorking(placed.segments).map((s) => ({ kind: s.kind, left: `${s.x}px`, width: `${s.width}px` }))}
                       />
-                    {:else if placed.label !== 'none'}
+                    {:else if !placed.segments && placed.label !== 'none'}
                       <span class="truncate" style:max-width="{placed.labelRoom - 20}px">{task.name}</span>
                     {/if}
                   </svelte:element>

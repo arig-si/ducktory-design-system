@@ -5,7 +5,7 @@
 
   interface Props {
     segments: { kind: GanttSegmentKind; left: string; width: string }[]
-    status?: GanttStatus
+    status?: Exclude<GanttStatus, 'todo'>
   }
 
   let { segments, status }: Props = $props()
@@ -16,8 +16,7 @@
     working: 'bg-ink',
     'on-hold': 'on-hold bg-popover',
   }
-  const statusTones: Record<GanttStatus, { full: string; faded: string }> = {
-    todo: { full: 'bg-sand-500', faded: 'bg-sand-500/25' },
+  const statusTones: Record<Exclude<GanttStatus, 'todo'>, { full: string; faded: string }> = {
     doing: { full: 'bg-brand', faded: 'bg-brand/30' },
     done: { full: 'bg-ink', faded: 'bg-ink/25' },
   }
@@ -27,7 +26,7 @@
 {#if tones}
   <span class={cn('pointer-events-none absolute inset-0', tones.faded)}></span>
 {/if}
-{#each tones ? sorted.filter((s) => s.kind === 'working') : sorted as segment, i (i)}
+{#each sorted as segment, i (i)}
   <span
     data-segment={segment.kind}
     class={cn(
