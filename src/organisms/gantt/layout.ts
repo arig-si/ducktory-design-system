@@ -12,6 +12,7 @@ export interface GanttLane {
   mark?: string
   link?: HTMLAnchorAttributes
   selected?: boolean
+  rows?: GanttLane[]
 }
 
 export interface GanttSegment {
@@ -69,6 +70,7 @@ export interface PlacedTask {
 
 export interface PlacedLane {
   lane: GanttLane
+  depth: number
   y: number
   height: number
   tasks: PlacedTask[]
@@ -111,8 +113,9 @@ const MIN_ON_HOLD = 8
 const TICK_SPACING = 90
 const TICK_LABEL_ROOM = 40
 const DAY_TICK_LABEL_ROOM = 84
+export const SECONDS_ROOM = 16
 export const NOW_FLAG_ROOM = 88
-const TICK_MINUTES = [1, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440]
+const TICK_MINUTES = [0.25, 0.5, 1, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440]
 const DAY = 1440
 const labelWidth = (name: string) => name.length * 7.4 + 20
 
@@ -129,9 +132,10 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const toDate = (min: number) => new Date(Math.round(min * 60_000))
 const twoDigits = (value: number) => String(value).padStart(2, '0')
 
-export function formatClock(min: number): string {
+export function formatClock(min: number, seconds = false): string {
   const date = toDate(min)
-  return `${twoDigits(date.getUTCHours())}:${twoDigits(date.getUTCMinutes())}`
+  const clock = `${twoDigits(date.getUTCHours())}:${twoDigits(date.getUTCMinutes())}`
+  return seconds ? `${clock}:${twoDigits(date.getUTCSeconds())}` : clock
 }
 
 const formatShortDate = (min: number) => {
@@ -142,8 +146,14 @@ const formatShortDate = (min: number) => {
 export const formatDate = (min: number) => `${WEEKDAYS[toDate(min).getUTCDay()]}, ${formatShortDate(min)}`
 const dayOf = (min: number) => Math.floor(min / DAY)
 
-export function formatDuration(minutes: number): string {
+export function formatDuration(minutes: number, seconds = false): string {
   const total = Math.floor(minutes + 1e-6)
+  if (seconds && total < 60) {
+    const rounded = Math.round(minutes * 60)
+    const [m, s] = [Math.floor(rounded / 60), rounded % 60]
+    if (!m) return `${s} s`
+    return s ? `${m} min ${s} s` : `${m} min`
+  }
   if (total < 1) return 'under a minute'
   const d = Math.floor(total / DAY)
   const h = Math.floor((total % DAY) / 60)
@@ -152,6 +162,9 @@ export function formatDuration(minutes: number): string {
   if (h) return m ? `${h} h ${m} min` : `${h} h`
   return `${m} min`
 }
+
+const flattenLanes = (lanes: GanttLane[], depth = 0): { lane: GanttLane; depth: number }[] =>
+  lanes.flatMap((lane) => [{ lane, depth }, ...flattenLanes(lane.rows ?? [], depth + 1)])
 
 export function layoutGantt(
   lanes: GanttLane[],
@@ -162,8 +175,10 @@ export function layoutGantt(
 ) {
   const pxPerMinute = m.slotWidth / m.slotMinutes
   const tickMinutes = TICK_MINUTES.find((i) => i * pxPerMinute >= TICK_SPACING) ?? DAY
+  const seconds = tickMinutes < 1
 
-  const known = tasks.filter((t) => lanes.some((l) => l.id === t.laneId))
+  const rows = flattenLanes(lanes)
+  const known = tasks.filter((t) => rows.some(({ lane }) => lane.id === t.laneId))
   const idle = gaps.map((g) => ({ from: parseTime(g.start), to: parseTime(g.end), reason: g.reason }))
   const times = [
     ...known.flatMap((t) => [t.start, t.end, ...(t.segments ?? []).flatMap((s) => [s.start, s.end])].map(parseTime)),
@@ -191,7 +206,7 @@ export function layoutGantt(
     if (from > cursor) pieces.push(addPiece(from, (from - cursor) * pxPerMinute))
     const piece = addPiece(gap.to, m.gapWidth)
     pieces.push(piece)
-    placedGaps.push({ ...piece, reason: gap.reason, duration: formatDuration(piece.to - piece.from) })
+    placedGaps.push({ ...piece, reason: gap.reason, duration: formatDuration(piece.to - piece.from, seconds) })
   }
   if (last > cursor) pieces.push(addPiece(last, (last - cursor) * pxPerMinute))
 
@@ -208,7 +223,7 @@ export function layoutGantt(
   const placedLanes: PlacedLane[] = []
   let y = 0
 
-  for (const lane of lanes) {
+  for (const { lane, depth } of rows) {
     const own = known
       .filter((t) => t.laneId === lane.id)
       .map((task) => {
@@ -260,7 +275,7 @@ export function layoutGantt(
       laneTasks.push(item)
     }
     const height = Math.max(1, rowEnds.length) * m.rowHeight
-    placedLanes.push({ lane, y, height, tasks: laneTasks })
+    placedLanes.push({ lane, depth, y, height, tasks: laneTasks })
     y += height
   }
 
@@ -282,12 +297,13 @@ export function layoutGantt(
   }
 
   const nowAt = now ? parseTime(now) : null
-  const placedNow = nowAt === null ? null : { x: x(nowAt), label: formatClock(nowAt) }
+  const placedNow = nowAt === null ? null : { x: x(nowAt), label: formatClock(nowAt, seconds) }
   const width = Math.max(timeWidth, placedNow ? placedNow.x + NOW_FLAG_ROOM : 0)
   days.forEach((day, i) => (day.width = (days[i + 1]?.x ?? width) - day.x))
 
   const ticks: Tick[] = []
   const lines: number[] = []
+  const extraRoom = seconds ? SECONDS_ROOM : 0
   let labelledDay = dayOf(first)
   for (const piece of linear) {
     const at: number[] = []
@@ -299,9 +315,10 @@ export function layoutGantt(
     for (const t of at) {
       const tickX = x(t)
       const changed = dayOf(t) !== labelledDay
-      if (piece.x + piece.width - tickX < (changed ? DAY_TICK_LABEL_ROOM : TICK_LABEL_ROOM)) continue
+      if (piece.x + piece.width - tickX < (changed ? DAY_TICK_LABEL_ROOM : TICK_LABEL_ROOM) + extraRoom) continue
       labelledDay = dayOf(t)
-      ticks.push({ x: tickX, label: changed ? `${formatShortDate(t)} ${formatClock(t)}` : formatClock(t) })
+      const label = formatClock(t, seconds)
+      ticks.push({ x: tickX, label: changed ? `${formatShortDate(t)} ${label}` : label })
     }
   }
 
@@ -319,6 +336,7 @@ export function layoutGantt(
     pxPerMinute,
     hourWidth: 60 * pxPerMinute,
     now: placedNow,
+    seconds,
   }
 }
 
@@ -329,11 +347,11 @@ export const segmentLabel: Record<GanttSegmentKind, string> = {
   'on-hold': 'On hold',
 }
 
-export function summarizeSegments(segments: PlacedSegment[], labels = segmentLabel): string[] {
+export function summarizeSegments(segments: PlacedSegment[], labels = segmentLabel, seconds = false): string[] {
   return (Object.keys(labels) as GanttSegmentKind[]).flatMap((kind) => {
     const own = segments.filter((s) => s.kind === kind)
     if (!own.length) return []
-    return `${labels[kind]} ${formatDuration(own.reduce((sum, s) => sum + s.end - s.start, 0))}`
+    return `${labels[kind]} ${formatDuration(own.reduce((sum, s) => sum + s.end - s.start, 0), seconds)}`
   })
 }
 

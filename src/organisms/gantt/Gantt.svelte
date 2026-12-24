@@ -10,6 +10,7 @@
     formatDate,
     layoutGantt,
     NOW_FLAG_ROOM,
+    SECONDS_ROOM,
     segmentLabel,
     summarizeSegments,
     type GanttGap,
@@ -59,7 +60,7 @@
   const metrics = $derived({ slotMinutes, slotWidth, rowHeight: 44, barHeight: 30, gapWidth: 72 })
   const layout = $derived(layoutGantt(lanes, tasks, metrics, now, gaps))
   const byId = $derived(new Map(tasks.map((t) => [t.id, t])))
-  const detailed = $derived(lanes.some((l) => l.detail !== undefined || l.mark !== undefined))
+  const detailed = $derived(layout.lanes.some(({ lane }) => lane.detail !== undefined || lane.mark !== undefined))
 
   let hoveredId = $state<string | null>(null)
   let hoveredLaneId = $state<string | null>(null)
@@ -98,17 +99,19 @@
     done: 'bg-ink text-paper',
   }
 
-  const when = (p: PlacedTask) => `${formatClock(p.start)}–${formatClock(p.end)}`
+  const clock = (min: number) => formatClock(min, layout.seconds)
+  const when = (p: PlacedTask) => `${clock(p.start)}–${clock(p.end)}`
 
   function describe(p: PlacedTask, laneName: string, named = true) {
     const deps = (p.task.dependsOn ?? []).map((id) => byId.get(id)?.name).filter(Boolean)
     const parts = [
       named ? p.task.name : '',
       laneName === p.task.name ? '' : laneName,
-      `${formatDate(p.start)}, ${formatClock(p.start)} to ${
+      `${formatDate(p.start)}, ${clock(p.start)} to ${
         formatDate(p.end) === formatDate(p.start) ? '' : `${formatDate(p.end)}, `
-      }${formatClock(p.end)}`,
-      ...(p.segments ? summarizeSegments(p.segments, labels) : [statusLabel[p.task.status ?? 'todo']]),
+      }${clock(p.end)}`,
+      ...(p.task.status || !p.segments ? [statusLabel[p.task.status ?? 'todo']] : []),
+      ...(p.segments ? summarizeSegments(p.segments, labels, layout.seconds) : []),
     ].filter(Boolean)
     if (deps.length) parts.push(`after ${deps.join(' and ')}`)
     if (conflicted.has(p.task.id)) parts.push('starts before a dependency ends')
@@ -119,7 +122,7 @@
     [
       p.task.name,
       when(p),
-      ...(p.segments ? summarizeSegments(p.segments, labels) : []),
+      ...(p.segments ? summarizeSegments(p.segments, labels, layout.seconds) : []),
       ...(conflicted.has(p.task.id) ? ['starts before a dependency ends'] : []),
     ].join(' · ')
 
@@ -154,7 +157,7 @@
   {#if layout.gaps.length}
     <ul class="sr-only" aria-label="Idle time">
       {#each layout.gaps as gap (gap.x)}
-        <li>{formatDate(gap.from)}, {formatClock(gap.from)} to {formatClock(gap.to)}, {gap.duration}, {gap.reason}</li>
+        <li>{formatDate(gap.from)}, {clock(gap.from)} to {clock(gap.to)}, {gap.duration}, {gap.reason}</li>
       {/each}
     </ul>
   {/if}
@@ -187,6 +190,7 @@
           onfocusin={() => enterLane(placedLane)}
           onfocusout={leaveLane}
         >
+          {#if placedLane.depth}<span class="-mr-2 shrink-0" style:width="{placedLane.depth}rem"></span>{/if}
           {#if laneIcons}<DuckIcon mood={lane.mood} class="h-5 w-auto shrink-0" />{/if}
           <span class="flex min-w-0 flex-1 flex-col leading-tight">
             <span
@@ -232,7 +236,7 @@
             <div
               class={cn(
                 'absolute top-7 h-5 border-l border-sand-300 pl-1.5 text-[0.6875rem] leading-5 font-semibold whitespace-nowrap text-foreground tabular-nums',
-                layout.now && tick.x > layout.now.x - 44 && tick.x < layout.now.x + 84 && 'text-transparent',
+                layout.now && tick.x > layout.now.x - 44 - (layout.seconds ? SECONDS_ROOM : 0) && tick.x < layout.now.x + 84 && 'text-transparent',
               )}
               style:left="{tick.x}px"
             >
@@ -361,7 +365,7 @@
                       'absolute z-10 flex cursor-pointer items-center overflow-hidden rounded-md text-left text-caption font-semibold whitespace-nowrap no-underline',
                       'transition-[opacity,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                       placed.segments
-                        ? 'border border-sand-500 bg-sand-200 p-0'
+                        ? cn('p-0', task.status ? 'bg-background' : 'border border-sand-500 bg-sand-200')
                         : cn(placed.width >= 24 && 'px-2.5', statusClass[task.status ?? 'todo']),
                       conflicted.has(task.id) && 'ring-2 ring-destructive ring-offset-2 ring-offset-background',
                       selectedId === task.id && 'shadow-md ring-2 ring-ink ring-offset-2 ring-offset-background',
@@ -379,7 +383,12 @@
                   >
                     {#if placed.segments}
                       <GanttSegments
-                        segments={placed.segments.map((s) => ({ kind: s.kind, left: `${s.x - 1}px`, width: `${s.width}px` }))}
+                        status={task.status}
+                        segments={placed.segments.map((s) => ({
+                          kind: s.kind,
+                          left: `${task.status ? s.x : s.x - 1}px`,
+                          width: `${s.width}px`,
+                        }))}
                       />
                     {:else if placed.label !== 'none'}
                       <span class="truncate" style:max-width="{placed.labelRoom - 20}px">{task.name}</span>
