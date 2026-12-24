@@ -1,13 +1,14 @@
 <script lang="ts">
   import { PauseIcon } from '@lucide/svelte'
   import { cn } from '../../utils'
-  import type { GanttSegmentKind } from './layout'
+  import type { GanttSegmentKind, GanttStatus } from './layout'
 
   interface Props {
     segments: { kind: GanttSegmentKind; left: string; width: string }[]
+    status?: Exclude<GanttStatus, 'todo'>
   }
 
-  let { segments }: Props = $props()
+  let { segments, status }: Props = $props()
 
   const order: GanttSegmentKind[] = ['working', 'on-hold']
   const sorted = $derived([...segments].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind)))
@@ -15,14 +16,22 @@
     working: 'bg-ink',
     'on-hold': 'on-hold bg-popover',
   }
+  const statusTones: Record<Exclude<GanttStatus, 'todo'>, { full: string; faded: string }> = {
+    doing: { full: 'bg-brand', faded: 'bg-brand/30' },
+    done: { full: 'bg-ink', faded: 'bg-ink/25' },
+  }
+  const tones = $derived(status && statusTones[status])
 </script>
 
+{#if tones}
+  <span class={cn('pointer-events-none absolute inset-0', tones.faded)}></span>
+{/if}
 {#each sorted as segment, i (i)}
   <span
     data-segment={segment.kind}
     class={cn(
       'pointer-events-none absolute inset-y-0 flex min-w-px items-center justify-center overflow-hidden',
-      kindClass[segment.kind],
+      tones ? tones.full : kindClass[segment.kind],
       segment.kind === 'on-hold' && 'border-2 border-dashed border-ink',
     )}
     style:left={segment.left}

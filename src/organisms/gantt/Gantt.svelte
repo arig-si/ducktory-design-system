@@ -8,6 +8,7 @@
   import {
     formatClock,
     formatDate,
+    joinWorking,
     layoutGantt,
     NOW_FLAG_ROOM,
     segmentLabel,
@@ -59,7 +60,7 @@
   const metrics = $derived({ slotMinutes, slotWidth, rowHeight: 44, barHeight: 30, gapWidth: 72 })
   const layout = $derived(layoutGantt(lanes, tasks, metrics, now, gaps))
   const byId = $derived(new Map(tasks.map((t) => [t.id, t])))
-  const detailed = $derived(lanes.some((l) => l.detail !== undefined || l.mark !== undefined))
+  const detailed = $derived(layout.lanes.some(({ lane }) => lane.detail !== undefined || lane.mark !== undefined))
 
   let hoveredId = $state<string | null>(null)
   let hoveredLaneId = $state<string | null>(null)
@@ -108,7 +109,8 @@
       `${formatDate(p.start)}, ${formatClock(p.start)} to ${
         formatDate(p.end) === formatDate(p.start) ? '' : `${formatDate(p.end)}, `
       }${formatClock(p.end)}`,
-      ...(p.segments ? summarizeSegments(p.segments, labels) : [statusLabel[p.task.status ?? 'todo']]),
+      ...(p.task.status || !p.segments ? [statusLabel[p.task.status ?? 'todo']] : []),
+      ...(p.segments ? summarizeSegments(p.segments, labels) : []),
     ].filter(Boolean)
     if (deps.length) parts.push(`after ${deps.join(' and ')}`)
     if (conflicted.has(p.task.id)) parts.push('starts before a dependency ends')
@@ -187,6 +189,7 @@
           onfocusin={() => enterLane(placedLane)}
           onfocusout={leaveLane}
         >
+          {#if placedLane.depth}<span class="-mr-2 shrink-0" style:width="{placedLane.depth}rem"></span>{/if}
           {#if laneIcons}<DuckIcon mood={lane.mood} class="h-5 w-auto shrink-0" />{/if}
           <span class="flex min-w-0 flex-1 flex-col leading-tight">
             <span
@@ -361,7 +364,12 @@
                       'absolute z-10 flex cursor-pointer items-center overflow-hidden rounded-md text-left text-caption font-semibold whitespace-nowrap no-underline',
                       'transition-[opacity,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                       placed.segments
-                        ? 'border border-sand-500 bg-sand-200 p-0'
+                        ? cn(
+                            'p-0',
+                            task.status === 'todo' && statusClass.todo,
+                            !task.status && 'border border-sand-500 bg-sand-200',
+                            task.status && task.status !== 'todo' && 'bg-background',
+                          )
                         : cn(placed.width >= 24 && 'px-2.5', statusClass[task.status ?? 'todo']),
                       conflicted.has(task.id) && 'ring-2 ring-destructive ring-offset-2 ring-offset-background',
                       selectedId === task.id && 'shadow-md ring-2 ring-ink ring-offset-2 ring-offset-background',
@@ -377,11 +385,16 @@
                     onfocusout={() => (hoveredId = null)}
                     onclick={() => onTaskSelect?.(task)}
                   >
-                    {#if placed.segments}
+                    {#if placed.segments && !task.status}
                       <GanttSegments
                         segments={placed.segments.map((s) => ({ kind: s.kind, left: `${s.x - 1}px`, width: `${s.width}px` }))}
                       />
-                    {:else if placed.label !== 'none'}
+                    {:else if placed.segments && task.status !== 'todo'}
+                      <GanttSegments
+                        status={task.status}
+                        segments={joinWorking(placed.segments).map((s) => ({ kind: s.kind, left: `${s.x}px`, width: `${s.width}px` }))}
+                      />
+                    {:else if !placed.segments && placed.label !== 'none'}
                       <span class="truncate" style:max-width="{placed.labelRoom - 20}px">{task.name}</span>
                     {/if}
                   </svelte:element>

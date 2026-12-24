@@ -12,6 +12,7 @@ export interface GanttLane {
   mark?: string
   link?: HTMLAnchorAttributes
   selected?: boolean
+  rows?: GanttLane[]
 }
 
 export interface GanttSegment {
@@ -69,6 +70,7 @@ export interface PlacedTask {
 
 export interface PlacedLane {
   lane: GanttLane
+  depth: number
   y: number
   height: number
   tasks: PlacedTask[]
@@ -153,6 +155,9 @@ export function formatDuration(minutes: number): string {
   return `${m} min`
 }
 
+const flattenLanes = (lanes: GanttLane[], depth = 0): { lane: GanttLane; depth: number }[] =>
+  lanes.flatMap((lane) => [{ lane, depth }, ...flattenLanes(lane.rows ?? [], depth + 1)])
+
 export function layoutGantt(
   lanes: GanttLane[],
   tasks: GanttTask[],
@@ -163,7 +168,8 @@ export function layoutGantt(
   const pxPerMinute = m.slotWidth / m.slotMinutes
   const tickMinutes = TICK_MINUTES.find((i) => i * pxPerMinute >= TICK_SPACING) ?? DAY
 
-  const known = tasks.filter((t) => lanes.some((l) => l.id === t.laneId))
+  const rows = flattenLanes(lanes)
+  const known = tasks.filter((t) => rows.some(({ lane }) => lane.id === t.laneId))
   const idle = gaps.map((g) => ({ from: parseTime(g.start), to: parseTime(g.end), reason: g.reason }))
   const times = [
     ...known.flatMap((t) => [t.start, t.end, ...(t.segments ?? []).flatMap((s) => [s.start, s.end])].map(parseTime)),
@@ -208,7 +214,7 @@ export function layoutGantt(
   const placedLanes: PlacedLane[] = []
   let y = 0
 
-  for (const lane of lanes) {
+  for (const { lane, depth } of rows) {
     const own = known
       .filter((t) => t.laneId === lane.id)
       .map((task) => {
@@ -260,7 +266,7 @@ export function layoutGantt(
       laneTasks.push(item)
     }
     const height = Math.max(1, rowEnds.length) * m.rowHeight
-    placedLanes.push({ lane, y, height, tasks: laneTasks })
+    placedLanes.push({ lane, depth, y, height, tasks: laneTasks })
     y += height
   }
 
@@ -335,6 +341,19 @@ export function summarizeSegments(segments: PlacedSegment[], labels = segmentLab
     if (!own.length) return []
     return `${labels[kind]} ${formatDuration(own.reduce((sum, s) => sum + s.end - s.start, 0))}`
   })
+}
+
+export function joinWorking(segments: PlacedSegment[]): PlacedSegment[] {
+  const joined: PlacedSegment[] = []
+  for (const segment of segments.filter((s) => s.kind === 'working').sort((a, b) => a.x - b.x)) {
+    const last = joined.at(-1)
+    if (last && segment.x - (last.x + last.width) < 1) {
+      last.width = Math.max(last.width, segment.x + segment.width - last.x)
+    } else {
+      joined.push({ ...segment })
+    }
+  }
+  return joined
 }
 
 export function routeLink(from: PlacedTask, to: PlacedTask, m: Metrics): string {
