@@ -10,7 +10,6 @@
     formatDate,
     layoutGantt,
     NOW_FLAG_ROOM,
-    SECONDS_ROOM,
     segmentLabel,
     summarizeSegments,
     type GanttGap,
@@ -99,19 +98,18 @@
     done: 'bg-ink text-paper',
   }
 
-  const clock = (min: number) => formatClock(min, layout.seconds)
-  const when = (p: PlacedTask) => `${clock(p.start)}–${clock(p.end)}`
+  const when = (p: PlacedTask) => `${formatClock(p.start)}–${formatClock(p.end)}`
 
   function describe(p: PlacedTask, laneName: string, named = true) {
     const deps = (p.task.dependsOn ?? []).map((id) => byId.get(id)?.name).filter(Boolean)
     const parts = [
       named ? p.task.name : '',
       laneName === p.task.name ? '' : laneName,
-      `${formatDate(p.start)}, ${clock(p.start)} to ${
+      `${formatDate(p.start)}, ${formatClock(p.start)} to ${
         formatDate(p.end) === formatDate(p.start) ? '' : `${formatDate(p.end)}, `
-      }${clock(p.end)}`,
+      }${formatClock(p.end)}`,
       ...(p.task.status || !p.segments ? [statusLabel[p.task.status ?? 'todo']] : []),
-      ...(p.segments ? summarizeSegments(p.segments, labels, layout.seconds) : []),
+      ...(p.segments ? summarizeSegments(p.segments, labels) : []),
     ].filter(Boolean)
     if (deps.length) parts.push(`after ${deps.join(' and ')}`)
     if (conflicted.has(p.task.id)) parts.push('starts before a dependency ends')
@@ -122,7 +120,7 @@
     [
       p.task.name,
       when(p),
-      ...(p.segments ? summarizeSegments(p.segments, labels, layout.seconds) : []),
+      ...(p.segments ? summarizeSegments(p.segments, labels) : []),
       ...(conflicted.has(p.task.id) ? ['starts before a dependency ends'] : []),
     ].join(' · ')
 
@@ -157,7 +155,7 @@
   {#if layout.gaps.length}
     <ul class="sr-only" aria-label="Idle time">
       {#each layout.gaps as gap (gap.x)}
-        <li>{formatDate(gap.from)}, {clock(gap.from)} to {clock(gap.to)}, {gap.duration}, {gap.reason}</li>
+        <li>{formatDate(gap.from)}, {formatClock(gap.from)} to {formatClock(gap.to)}, {gap.duration}, {gap.reason}</li>
       {/each}
     </ul>
   {/if}
@@ -236,7 +234,7 @@
             <div
               class={cn(
                 'absolute top-7 h-5 border-l border-sand-300 pl-1.5 text-[0.6875rem] leading-5 font-semibold whitespace-nowrap text-foreground tabular-nums',
-                layout.now && tick.x > layout.now.x - 44 - (layout.seconds ? SECONDS_ROOM : 0) && tick.x < layout.now.x + 84 && 'text-transparent',
+                layout.now && tick.x > layout.now.x - 44 && tick.x < layout.now.x + 84 && 'text-transparent',
               )}
               style:left="{tick.x}px"
             >
