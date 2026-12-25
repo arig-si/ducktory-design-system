@@ -156,7 +156,7 @@
   {#if layout.gaps.length}
     <ul class="sr-only" aria-label="Idle time">
       {#each layout.gaps as gap (gap.x)}
-        <li>{formatDate(gap.from)}, {formatClock(gap.from)} to {formatClock(gap.to)}, {gap.duration}, {gap.reason}</li>
+        <li>{formatDate(gap.from)}, {formatClock(gap.from)} to {formatClock(gap.to)}, {gap.duration}{#if gap.reason}, {gap.reason}{/if}</li>
       {/each}
     </ul>
   {/if}
