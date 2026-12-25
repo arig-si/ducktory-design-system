@@ -2,7 +2,7 @@ import type { HTMLAnchorAttributes } from 'svelte/elements'
 import type { DuckMood } from '../../atoms/duck-icon/DuckIcon.svelte'
 
 export type GanttStatus = 'todo' | 'doing' | 'done'
-export type GanttSegmentKind = 'working' | 'on-hold'
+export type GanttSegmentKind = 'working'
 
 export interface GanttLane {
   id: string
@@ -109,7 +109,6 @@ export interface Tick {
 const INSET = 3
 const MIN_BAR = 6
 const MIN_SEGMENT = 2
-const MIN_ON_HOLD = 8
 const TICK_SPACING = 90
 const TICK_LABEL_ROOM = 40
 const DAY_TICK_LABEL_ROOM = 84
@@ -256,9 +255,8 @@ export function layoutGantt(
         labelRoom,
         segments:
           segments?.map((g) => {
-            const minimum = g.kind === 'on-hold' ? MIN_ON_HOLD : MIN_SEGMENT
-            const start = Math.min(Math.max(x(g.from), barX), barX + width - Math.min(minimum, width))
-            const end = Math.min(Math.max(x(g.to), start + minimum), barX + width)
+            const start = Math.min(Math.max(x(g.from), barX), barX + width - Math.min(MIN_SEGMENT, width))
+            const end = Math.min(Math.max(x(g.to), start + MIN_SEGMENT), barX + width)
             return { kind: g.kind, start: g.from, end: g.to, x: start - barX, width: end - start }
           }) ?? null,
       }
@@ -332,7 +330,6 @@ export type GanttLayout = ReturnType<typeof layoutGantt>
 
 export const segmentLabel: Record<GanttSegmentKind, string> = {
   working: 'Working',
-  'on-hold': 'On hold',
 }
 
 export function summarizeSegments(segments: PlacedSegment[], labels = segmentLabel): string[] {
@@ -345,7 +342,7 @@ export function summarizeSegments(segments: PlacedSegment[], labels = segmentLab
 
 export function joinWorking(segments: PlacedSegment[]): PlacedSegment[] {
   const joined: PlacedSegment[] = []
-  for (const segment of segments.filter((s) => s.kind === 'working').sort((a, b) => a.x - b.x)) {
+  for (const segment of [...segments].sort((a, b) => a.x - b.x)) {
     const last = joined.at(-1)
     if (last && segment.x - (last.x + last.width) < 1) {
       last.width = Math.max(last.width, segment.x + segment.width - last.x)
