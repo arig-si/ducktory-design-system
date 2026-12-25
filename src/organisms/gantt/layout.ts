@@ -163,6 +163,7 @@ export function layoutGantt(
   m: Metrics,
   now?: string,
   gaps: GanttGap[] = [],
+  room = 0,
 ) {
   const pxPerMinute = m.slotWidth / m.slotMinutes
   const tickMinutes = TICK_MINUTES.find((i) => i * pxPerMinute >= TICK_SPACING) ?? DAY
@@ -205,7 +206,11 @@ export function layoutGantt(
     const within = Math.min(Math.max(t, piece.from), piece.to) - piece.from
     return piece.x + (within / (piece.to - piece.from)) * piece.width
   }
-  const timeWidth = offset
+  const nowAt = now ? parseTime(now) : null
+  const placedNow = nowAt === null ? null : { x: x(nowAt), label: formatClock(nowAt) }
+  const pictureWidth = Math.max(offset, placedNow ? placedNow.x + NOW_FLAG_ROOM : 0)
+  const width = Math.max(pictureWidth, room)
+  if (width > offset) pieces.push(addPiece(cursor + (width - offset) / pxPerMinute, width - offset))
   const isGap = (p: Piece) => placedGaps.some((g) => g.x === p.x)
   const linear = pieces.filter((p) => !isGap(p))
 
@@ -285,9 +290,6 @@ export function layoutGantt(
     }
   }
 
-  const nowAt = now ? parseTime(now) : null
-  const placedNow = nowAt === null ? null : { x: x(nowAt), label: formatClock(nowAt) }
-  const width = Math.max(timeWidth, placedNow ? placedNow.x + NOW_FLAG_ROOM : 0)
   days.forEach((day, i) => (day.width = (days[i + 1]?.x ?? width) - day.x))
 
   const ticks: Tick[] = []
@@ -319,6 +321,7 @@ export function layoutGantt(
     tasks: [...placed.values()],
     links,
     width,
+    pictureWidth,
     height: y,
     pxPerMinute,
     hourWidth: 60 * pxPerMinute,

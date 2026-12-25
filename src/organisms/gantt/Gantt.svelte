@@ -58,7 +58,8 @@
 
   const labels = $derived({ ...segmentLabel, ...segmentLabels })
   const metrics = $derived({ slotMinutes, slotWidth, rowHeight: 44, barHeight: 30, gapWidth: 72 })
-  const layout = $derived(layoutGantt(lanes, tasks, metrics, now, gaps))
+  let room = $state(0)
+  const layout = $derived(layoutGantt(lanes, tasks, metrics, now, gaps, room))
   const byId = $derived(new Map(tasks.map((t) => [t.id, t])))
   const detailed = $derived(layout.lanes.some(({ lane }) => lane.detail !== undefined || lane.mark !== undefined))
 
@@ -87,9 +88,7 @@
   })
   const conflicted = $derived(new Set(layout.links.filter((l) => l.conflict).map((l) => l.to)))
 
-  const pieceGrid = $derived(
-    `repeating-linear-gradient(to right, var(--dt-neutral-200) 0 1px, transparent 1px ${slotWidth}px)`,
-  )
+  const pieceGrid = 'linear-gradient(to right, var(--dt-neutral-200) 0 1px, transparent 1px)'
   const gridOffset = (from: number) => -((((from % slotMinutes) + slotMinutes) % slotMinutes) * layout.pxPerMinute)
 
   const statusLabel: Record<GanttStatus, string> = { todo: 'To do', doing: 'In progress', done: 'Done' }
@@ -212,8 +211,8 @@
       {/each}
     </div>
 
-    <div bind:this={scroller} class="min-w-0 flex-1 overflow-x-auto overscroll-x-contain focus-visible:-outline-offset-2" tabindex="0" role="region" aria-label="{label}, scrolls sideways">
-      <div class="relative" style:width="{layout.width}px">
+    <div bind:this={scroller} bind:clientWidth={room} class="min-w-0 flex-1 overflow-x-auto overscroll-x-contain focus-visible:-outline-offset-2" tabindex="0" role="region" aria-label="{label}, scrolls sideways">
+      <div class="relative min-w-full" style:width="{layout.pictureWidth}px">
         <div class="relative h-14 border-b-2 border-sand-200">
           {#each layout.days as day (day.x)}
             <div class="absolute top-0 h-7 overflow-clip border-l border-sand-300 first:border-l-0" style:left="{day.x}px" style:width="{day.width}px">
@@ -228,6 +227,7 @@
               style:left="{piece.x}px"
               style:width="{piece.width}px"
               style:background-image={pieceGrid}
+              style:background-size="{slotWidth}px 100%"
               style:background-position-x="{gridOffset(piece.from)}px"
             ></div>
           {/each}
@@ -289,6 +289,7 @@
               style:left="{piece.x}px"
               style:width="{piece.width}px"
               style:background-image={pieceGrid}
+              style:background-size="{slotWidth}px 100%"
               style:background-position-x="{gridOffset(piece.from)}px"
             ></div>
           {/each}
