@@ -29,7 +29,7 @@ export type GanttPart = {
   title: string
   after?: string[]
   workers?: GanttWorker[]
-} & ({ state: 'planned' } | { state: 'started'; start: string } | { state: 'done'; start: string; end: string })
+} & ({ state: 'planned' } | { state: 'started'; start: string } | { state: 'done' | 'cancelled'; start: string; end: string })
 
 export interface GanttGap {
   start: string
@@ -72,7 +72,7 @@ interface Placed {
 }
 
 export type PlacedWorker = WorkerRow & Placed & { bars: PlacedBar[] }
-export type PlacedPart = PartRow & Placed & { x: number; line: { width: number; start: number; end: number } | null; waitsFor: string }
+export type PlacedPart = PartRow & Placed & { x: number; line: { width: number; start: number; end: number } | null; note: string }
 export type PlacedRow = PlacedWorker | PlacedPart
 
 interface Scale {
@@ -286,11 +286,11 @@ export function layoutGantt(
   const placePart = (row: PartRow, y: number): PlacedPart => {
     const { part } = row
     const placed = { ...row, y, height: PART_HEIGHT }
-    if (part.state === 'planned') return { ...placed, x: x(horizon) + 1, line: null, waitsFor: waitsFor(part, titles) }
+    if (part.state === 'planned') return { ...placed, x: x(horizon) + 1, line: null, note: waitsFor(part, titles) }
     const start = parseTime(part.start)
-    const end = part.state === 'done' ? parseTime(part.end) : horizon
+    const end = part.state === 'started' ? horizon : parseTime(part.end)
     const line = extent(start, end)
-    return { ...placed, x: line.x, line: { width: line.width, start, end }, waitsFor: '' }
+    return { ...placed, x: line.x, line: { width: line.width, start, end }, note: part.state === 'cancelled' ? 'cancelled' : '' }
   }
 
   const rows: PlacedRow[] = []

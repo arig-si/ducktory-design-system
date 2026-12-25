@@ -106,7 +106,7 @@
 {/snippet}
 
 {#snippet title(row: PlacedPart)}
-  {#if !row.line}<span class="inline-block w-1"></span>{/if}{#if row.folds}{@render chevron(row.open, 'mr-1')}{/if}{row.part.title}{#if row.waitsFor}<span class="ml-1.5 text-xs font-normal text-muted-foreground">{row.waitsFor}</span>{/if}
+  {#if !row.line}<span class="inline-block w-1"></span>{/if}{#if row.folds}{@render chevron(row.open, 'mr-1')}{/if}{row.part.title}{#if row.note}<span class="ml-1.5 text-xs font-normal text-muted-foreground">{row.note}</span>{/if}
 {/snippet}
 
 <figure
@@ -325,7 +325,7 @@
                         row.folds && 'pointer-events-auto cursor-pointer',
                       )}
                     >
-                      {@render title(row)}{#if row.line}<span class="sr-only">, {row.part.state}, {formatClock(row.line.start)} to {formatClock(row.line.end)}</span>{/if}
+                      {@render title(row)}{#if row.line}<span class="sr-only">{row.note ? '' : `, ${row.part.state}`}, {formatClock(row.line.start)} to {formatClock(row.line.end)}</span>{/if}
                     </svelte:element>
                   </div>
                 </div>
