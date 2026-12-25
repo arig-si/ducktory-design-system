@@ -114,7 +114,7 @@ const TICK_SPACING = 90
 const TICK_LABEL_ROOM = 40
 const DAY_TICK_LABEL_ROOM = 84
 export const NOW_FLAG_ROOM = 88
-const TICK_MINUTES = [1, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440]
+const TICK_MINUTES = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440]
 const DAY = 1440
 const labelWidth = (name: string) => name.length * 7.4 + 20
 
