@@ -1,151 +1,113 @@
 <script lang="ts">
   import type { HTMLAttributes } from 'svelte/elements'
-  import Badge from '../../atoms/badge/Badge.svelte'
-  import DuckIcon from '../../atoms/duck-icon/DuckIcon.svelte'
   import Tooltip from '../../atoms/tooltip/Tooltip.svelte'
   import { cn } from '../../utils'
-  import GanttSegments from './GanttSegments.svelte'
   import {
+    BAR_HEIGHT,
     formatClock,
     formatDate,
-    joinWorking,
+    formatDuration,
     layoutGantt,
     MIN_AXIS_WIDTH,
-    NOW_FLAG_ROOM,
-    segmentLabel,
-    summarizeSegments,
     type GanttGap,
-    type GanttLane,
-    type GanttSegmentKind,
-    type GanttStatus,
-    type GanttTask,
-    type PlacedLane,
-    type PlacedTask,
+    type GanttWorker,
+    type PlacedBar,
+    type PlacedPart,
+    type PlacedRow,
+    type PlacedWorker,
   } from './layout'
 
-  interface Props extends Omit<HTMLAttributes<HTMLElement>, 'title'> {
-    lanes: GanttLane[]
-    tasks: GanttTask[]
+  interface Props extends HTMLAttributes<HTMLElement> {
+    workers: GanttWorker[]
     gaps?: GanttGap[]
     label?: string
     now?: string
-    selectedId?: string | null
     slotMinutes?: number
     slotWidth?: number
-    laneIcons?: boolean
     cornerLabel?: string
-    segmentLabels?: Partial<Record<GanttSegmentKind, string>>
-    onTaskSelect?: (task: GanttTask) => void
   }
 
   const uid = $props.id()
 
   let {
-    lanes,
-    tasks,
+    workers,
     gaps = [],
     label = 'Schedule',
     now,
-    selectedId = null,
     slotMinutes = 15,
     slotWidth = 28,
-    laneIcons = true,
     cornerLabel,
-    segmentLabels,
-    onTaskSelect,
     class: className,
     ...rest
   }: Props = $props()
 
-  const labels = $derived({ ...segmentLabel, ...segmentLabels })
-  const metrics = $derived({ slotMinutes, slotWidth, rowHeight: 44, barHeight: 30, gapWidth: 72 })
-  const layout = $derived(layoutGantt(lanes, tasks, metrics, now, gaps, MIN_AXIS_WIDTH))
-  const byId = $derived(new Map(tasks.map((t) => [t.id, t])))
-  const detailed = $derived(layout.lanes.some(({ lane }) => lane.detail !== undefined || lane.mark !== undefined))
-
+  let toggled = $state<Record<string, boolean>>({})
   let hoveredId = $state<string | null>(null)
-  let hoveredLaneId = $state<string | null>(null)
   let scroller = $state<HTMLDivElement>()
   let scrolledToNow = false
 
+  const layout = $derived(layoutGantt(workers, { slotMinutes, slotWidth, minAxisWidth: MIN_AXIS_WIDTH }, now, gaps, toggled))
+  const toggle = (row: PlacedRow) => (toggled[row.id] = !row.open)
+
   $effect(() => {
     if (!scroller || scrolledToNow || !layout.now || !scroller.clientWidth) return
-    const room = scroller.clientWidth
-    const lead = Math.max(0, Math.min(layout.hourWidth, room * 0.75, room - NOW_FLAG_ROOM))
-    scroller.scrollLeft = Math.max(0, layout.now.x - lead)
+    scroller.scrollLeft = layout.now.x - scroller.clientWidth / 3
     scrolledToNow = true
   })
 
-  const focusId = $derived(hoveredId ?? selectedId)
-  const related = $derived.by(() => {
-    if (!focusId || !layout.links.length) return null
-    const ids = new Set([focusId])
-    for (const l of layout.links) {
-      if (l.from === focusId) ids.add(l.to)
-      if (l.to === focusId) ids.add(l.from)
-    }
-    return ids
-  })
-  const conflicted = $derived(new Set(layout.links.filter((l) => l.conflict).map((l) => l.to)))
-
-  const pieceGrid = 'linear-gradient(to right, var(--dt-neutral-200) 0 1px, transparent 1px)'
+  const HEADER_HEIGHT = 56
+  const FADE = 'width:31px;mask-image:linear-gradient(to right,black 3px,transparent)'
+  const slotGrid = (shade: string) => `linear-gradient(to right, var(--dt-neutral-${shade}) 0 1px, transparent 1px)`
   const gridOffset = (from: number) => -((((from % slotMinutes) + slotMinutes) % slotMinutes) * layout.pxPerMinute)
 
-  const statusLabel: Record<GanttStatus, string> = { todo: 'To do', doing: 'In progress', done: 'Done' }
-  const statusClass: Record<GanttStatus, string> = {
-    todo: 'border-2 border-ink bg-popover text-ink',
-    doing: 'bg-brand text-brand-foreground',
-    done: 'bg-ink text-paper',
+  const rowLink = (row: PlacedRow) =>
+    row.kind === 'worker' && !row.folds && row.bars.length === 1 ? row.bars[0].bar.link : undefined
+  const isSelected = (row: PlacedRow) => row.kind === 'worker' && row.bars.some(({ bar }) => bar.selected)
+
+  const rowTone = (row: PlacedRow) => {
+    if (isSelected(row)) return 'bg-sand-200'
+    if (hoveredId === row.id && rowLink(row)) return 'bg-sand-200/60'
+    return row.tinted && 'bg-sand-100'
   }
 
-  const when = (p: PlacedTask) => `${formatClock(p.start)}–${formatClock(p.end)}`
+  const separated = (row: PlacedRow, i: number) => i > 0 && row.kind === 'part' && 'border-t border-sand-200'
 
-  function describe(p: PlacedTask, laneName: string, named = true) {
-    const deps = (p.task.dependsOn ?? []).map((id) => byId.get(id)?.name).filter(Boolean)
-    const parts = [
-      named ? p.task.name : '',
-      laneName === p.task.name ? '' : laneName,
-      `${formatDate(p.start)}, ${formatClock(p.start)} to ${
-        formatDate(p.end) === formatDate(p.start) ? '' : `${formatDate(p.end)}, `
-      }${formatClock(p.end)}`,
-      ...(p.task.status || !p.segments ? [statusLabel[p.task.status ?? 'todo']] : []),
-      ...(p.segments ? summarizeSegments(p.segments, labels) : []),
-    ].filter(Boolean)
-    if (deps.length) parts.push(`after ${deps.join(' and ')}`)
-    if (conflicted.has(p.task.id)) parts.push('starts before a dependency ends')
-    return parts.join(', ')
+  const barTones = (open: boolean) =>
+    open ? { full: 'bg-brand', faded: 'bg-brand/30' } : { full: 'bg-ink', faded: 'bg-ink/25' }
+
+  const toneAtNow = ({ width, working }: PlacedBar) => {
+    const last = working.at(-1)
+    return last && last.x + last.width >= width - 0.5 ? 'bg-brand' : 'bg-brand/30'
   }
 
-  const tip = (p: PlacedTask) =>
-    [
-      p.task.name,
-      when(p),
-      ...(p.segments ? summarizeSegments(p.segments, labels) : []),
-      ...(conflicted.has(p.task.id) ? ['starts before a dependency ends'] : []),
-    ].join(' · ')
+  const workedFor = ({ working, worked }: PlacedBar) => (working.length ? [`Working ${formatDuration(worked)}`] : [])
 
-  const sharesLaneStop = (placed: PlacedLane) => !!placed.lane.link && !onTaskSelect && placed.tasks.length === 1
+  const tip = (placed: PlacedBar) =>
+    [placed.bar.name, `${formatClock(placed.start)}–${formatClock(placed.end)}`, ...workedFor(placed)].join(' · ')
 
-  const describeLane = (placed: PlacedLane) =>
+  const describeBar = ({ worker }: PlacedWorker, placed: PlacedBar) =>
     [
-      placed.lane.name,
-      placed.lane.detail,
-      placed.lane.mark,
-      ...(sharesLaneStop(placed) ? [describe(placed.tasks[0], '', placed.tasks[0].task.name !== placed.lane.name)] : []),
+      ...new Set([placed.bar.name, worker.name]),
+      worker.detail,
+      `${formatDate(placed.start)}, ${formatClock(placed.start)} to ${
+        formatDate(placed.end) === formatDate(placed.start) ? '' : `${formatDate(placed.end)}, `
+      }${formatClock(placed.end)}`,
+      placed.bar.end ? 'Done' : 'In progress',
+      ...workedFor(placed),
     ]
       .filter(Boolean)
       .join(', ')
-
-  function enterLane(placed: PlacedLane) {
-    hoveredLaneId = placed.lane.id
-    if (placed.tasks.length === 1) hoveredId = placed.tasks[0].task.id
-  }
-
-  function leaveLane() {
-    hoveredLaneId = null
-    hoveredId = null
-  }
 </script>
+
+{#snippet chevron(open: boolean, className: string)}
+  <svg viewBox="2 0 8 12" class={cn('inline-block h-3 w-2 align-[-0.125rem] text-muted-foreground', className)} aria-hidden="true">
+    <path d={open ? 'M2.5 4.5 6 8l3.5-3.5' : 'M4 2.5 7.5 6 4 9.5'} fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
+{/snippet}
+
+{#snippet title(row: PlacedPart)}
+  {#if !row.line}<span class="inline-block w-1"></span>{/if}{#if row.folds}{@render chevron(row.open, 'mr-1')}{/if}{row.part.title}{#if row.waitsFor}<span class="ml-1.5 text-xs font-normal text-muted-foreground">{row.waitsFor}</span>{/if}
+{/snippet}
 
 <figure
   aria-label={label}
@@ -155,64 +117,65 @@
   {#if layout.gaps.length}
     <ul class="sr-only" aria-label="Idle time">
       {#each layout.gaps as gap (gap.x)}
-        <li>{formatDate(gap.from)}, {formatClock(gap.from)} to {formatClock(gap.to)}, {gap.duration}{#if gap.reason}, {gap.reason}{/if}</li>
+        <li>{formatDate(gap.from)}, {formatClock(gap.from)} to {formatClock(gap.to)}, {gap.duration}</li>
       {/each}
     </ul>
   {/if}
 
   <div class="flex min-w-0">
-    <div class={cn('shrink-0 border-r-2 border-sand-200 bg-card', detailed ? 'w-40 sm:w-64 lg:w-80' : 'w-28 sm:w-44')}>
+    <div class="relative shrink-0 border-r border-sand-200 whitespace-nowrap">
       <div class="flex h-14 items-end border-b-2 border-sand-200 px-3 pb-1 text-xs font-semibold text-muted-foreground">
         {cornerLabel}
       </div>
-      {#each layout.lanes as placedLane, i (placedLane.lane.id)}
-        {@const lane = placedLane.lane}
-        <svelte:element
-          this={lane.link ? 'a' : 'div'}
-          {...lane.link ?? {}}
-          role={lane.link ? undefined : 'presentation'}
-          aria-hidden={lane.link ? undefined : 'true'}
-          aria-label={lane.link ? describeLane(placedLane) : undefined}
-          aria-current={lane.link && lane.selected ? 'true' : undefined}
-          title={detailed ? [lane.name, lane.detail].filter(Boolean).join(' · ') : undefined}
-          class={cn(
-            'flex items-center gap-2 border-l-4 border-l-transparent px-1.5 text-foreground no-underline sm:px-2',
-            'focus-visible:-outline-offset-2',
-            i > 0 && 'border-t border-t-sand-200',
-            hoveredLaneId === lane.id && lane.link && 'bg-sand-200/60',
-            lane.selected && 'border-l-ink bg-sand-200',
-          )}
-          style="height:{placedLane.height}px"
-          onmouseenter={() => enterLane(placedLane)}
-          onmouseleave={leaveLane}
-          onfocusin={() => enterLane(placedLane)}
-          onfocusout={leaveLane}
-        >
-          {#if placedLane.depth}<span class="-mr-2 shrink-0" style:width="{placedLane.depth}rem"></span>{/if}
-          {#if laneIcons}<DuckIcon mood={lane.mood} class="h-5 w-auto shrink-0" />{/if}
-          <span class="flex min-w-0 flex-1 flex-col leading-tight">
-            <span
-              class={cn(
-                'line-clamp-2 text-xs leading-3.5 font-semibold [overflow-wrap:anywhere] sm:line-clamp-1 sm:text-sm sm:leading-tight',
-                lane.selected && 'font-bold',
-              )}
-            >
-              {lane.name}
-            </span>
-            {#if lane.detail || lane.mark}
-              <span class="truncate text-xs leading-3.5 text-muted-foreground sm:leading-tight">
-                {lane.detail}
-                {#if lane.mark}<b class="text-foreground sm:hidden">{lane.detail ? '· ' : ''}{lane.mark}</b>{/if}
+      {#each layout.rails as rail (rail.id)}
+        <div
+          class="pointer-events-none absolute z-[1] w-px bg-sand-400"
+          style="left:calc({rail.level}rem + 13px);top:{HEADER_HEIGHT + rail.top}px;height:{rail.bottom - rail.top}px"
+          aria-hidden="true"
+        ></div>
+      {/each}
+      {#each layout.rows as row, i (row.id)}
+        {#if row.kind === 'part'}
+          <div class={cn(rowTone(row), separated(row, i))} style="height:{row.height}px"></div>
+        {:else}
+          {@const { worker } = row}
+          {@const link = rowLink(row)}
+          <svelte:element
+            this={link ? 'a' : row.folds ? 'button' : 'div'}
+            {...link ?? {}}
+            type={row.folds ? 'button' : undefined}
+            aria-expanded={row.folds ? row.open : undefined}
+            onclick={row.folds ? () => toggle(row) : undefined}
+            role={link || row.folds ? undefined : 'presentation'}
+            aria-hidden={link || row.folds ? undefined : 'true'}
+            aria-label={link ? describeBar(row, row.bars[0]) : undefined}
+            aria-current={link && isSelected(row) ? 'true' : undefined}
+            title={[worker.name, worker.detail].filter(Boolean).join(' · ')}
+            class={cn(
+              'flex w-full max-w-40 items-center border-l-4 border-l-transparent px-2 text-left text-muted-foreground no-underline focus-visible:-outline-offset-2 sm:max-w-64 lg:max-w-80',
+              row.folds && 'cursor-pointer',
+              rowTone(row),
+              isSelected(row) && 'border-l-ink',
+            )}
+            style="height:{row.height}px"
+            onmouseenter={() => (hoveredId = row.id)}
+            onmouseleave={() => (hoveredId = null)}
+            onfocusin={() => (hoveredId = row.id)}
+            onfocusout={() => (hoveredId = null)}
+          >
+            <span class="min-w-0 leading-3.5" style:margin-left="{row.level}rem">
+              <span class={cn('block truncate text-[0.8125rem]', worker.detail && 'text-foreground', isSelected(row) && 'font-bold')}>
+                {worker.name}{#if row.folds}{@render chevron(row.open, 'ml-1')}{/if}
               </span>
-            {/if}
-          </span>
-          {#if lane.mark}<Badge variant="outline" class="shrink-0 max-sm:hidden">{lane.mark}</Badge>{/if}
-        </svelte:element>
+              {#if worker.detail}<span class="block truncate text-xs leading-3.5">{worker.detail}</span>{/if}
+            </span>
+          </svelte:element>
+        {/if}
       {/each}
     </div>
 
-    <div bind:this={scroller} class="min-w-0 flex-1 overflow-x-auto overscroll-x-contain focus-visible:-outline-offset-2" tabindex="0" role="region" aria-label="{label}, scrolls sideways">
-      <div class="relative min-w-full" style:width="{layout.pictureWidth}px">
+    <div bind:this={scroller} class="min-w-0 flex-1 overflow-x-auto overflow-y-hidden overscroll-x-contain focus-visible:-outline-offset-2" tabindex="0" role="region" aria-label="{label}, scrolls sideways">
+      <div class="relative w-max" style:min-width="max(100%, {layout.pictureWidth}px)">
         <div class="relative h-14 overflow-x-clip border-b-2 border-sand-200">
           {#each layout.days as day (day.x)}
             <div class="absolute top-0 h-7 overflow-clip border-l border-sand-300 first:border-l-0" style:left="{day.x}px" style:width="{day.width}px" aria-hidden={day.x < layout.pictureWidth ? undefined : 'true'}>
@@ -226,7 +189,7 @@
               class="absolute bottom-0 h-2"
               style:left="{piece.x}px"
               style:width="{piece.width}px"
-              style:background-image={pieceGrid}
+              style:background-image={slotGrid('200')}
               style:background-size="{slotWidth}px 100%"
               style:background-position-x="{gridOffset(piece.from)}px"
             ></div>
@@ -234,7 +197,7 @@
           {#each layout.ticks as tick (tick.x)}
             <div
               class={cn(
-                'absolute top-7 h-5 border-l border-sand-300 pl-1.5 text-[0.6875rem] leading-5 font-semibold whitespace-nowrap text-foreground tabular-nums',
+                'absolute top-7 h-5 border-l border-sand-300 pl-2 text-[0.6875rem] leading-5 font-semibold whitespace-nowrap text-foreground tabular-nums',
                 layout.now && tick.x > layout.now.x - 44 && tick.x < layout.now.x + 84 && 'text-transparent',
               )}
               style:left="{tick.x}px"
@@ -243,6 +206,7 @@
               {tick.label}
             </div>
           {/each}
+          <div class="sticky left-0 h-full w-2 bg-background" aria-hidden="true"></div>
           {#each layout.gaps as gap (gap.x)}
             <div
               class="absolute top-7 flex h-7 items-center justify-center overflow-hidden border-x-2 border-dashed border-sand-400 bg-sand-100 text-[0.6875rem] font-bold whitespace-nowrap text-muted-foreground tabular-nums"
@@ -264,23 +228,20 @@
         </div>
 
         <div class="relative" style:height="{layout.height}px">
-          {#each layout.lanes as placedLane, i (placedLane.lane.id)}
-            {@const lane = placedLane.lane}
+          {#each layout.rows as row, i (row.id)}
+            {@const link = rowLink(row)}
+            {@const folds = row.kind === 'worker' && row.folds}
             <svelte:element
-              this={lane.link ? 'a' : 'div'}
-              {...lane.link ?? {}}
+              this={link ? 'a' : 'div'}
+              {...link ?? {}}
               role="presentation"
-              tabindex={lane.link ? -1 : undefined}
+              tabindex={link ? -1 : undefined}
               aria-hidden="true"
-              class={cn(
-                'absolute inset-x-0',
-                i > 0 && 'border-t border-sand-200',
-                hoveredLaneId === lane.id && lane.link && 'bg-sand-100',
-                lane.selected && 'bg-sand-200/60',
-              )}
-              style="top:{placedLane.y}px;height:{placedLane.height}px"
-              onmouseenter={() => enterLane(placedLane)}
-              onmouseleave={leaveLane}
+              onclick={folds ? () => toggle(row) : undefined}
+              class={cn('absolute inset-x-0', rowTone(row), separated(row, i), folds && 'cursor-pointer')}
+              style="top:{row.y}px;height:{row.height}px"
+              onmouseenter={() => (hoveredId = row.id)}
+              onmouseleave={() => (hoveredId = null)}
             ></svelte:element>
           {/each}
 
@@ -290,127 +251,134 @@
                 class="absolute inset-y-0"
                 style:left="{piece.x}px"
                 style:width="{piece.width}px"
-                style:background-image={pieceGrid}
+                style:background-image={slotGrid('100')}
                 style:background-size="{slotWidth}px 100%"
                 style:background-position-x="{gridOffset(piece.from)}px"
               ></div>
             {/each}
-            {#each layout.lines as line (line)}
+            {#each layout.tickLines as line (line)}
               <div class="absolute inset-y-0 w-px bg-sand-300" style:left="{line}px"></div>
             {/each}
           </div>
 
           {#each layout.gaps as gap (gap.x)}
             <div
-              class="pointer-events-none absolute inset-y-0 z-[11] flex items-center justify-center overflow-hidden border-x-2 border-dashed border-sand-400 bg-sand-100 py-1"
+              class="pointer-events-none absolute inset-y-0 z-[11] border-x-2 border-dashed border-sand-400 bg-sand-100"
               style:left="{gap.x}px"
               style:width="{gap.width}px"
               aria-hidden="true"
-            >
-              <span class="max-h-full overflow-hidden text-center text-[0.6875rem] leading-tight font-semibold text-muted-foreground [writing-mode:vertical-rl]">
-                {gap.reason}
-              </span>
-            </div>
+            ></div>
+          {/each}
+
+          <svg class="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden="true">
+            <defs>
+              <marker id="{uid}-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M1 1 L7 4 L1 7" fill="none" stroke="var(--dt-neutral-500)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+              </marker>
+            </defs>
+            {#each layout.arrows as arrow (arrow.id)}
+              <path d={arrow.d} fill="none" stroke="var(--dt-neutral-500)" stroke-width="1" opacity="0.7" marker-end="url(#{uid}-arrow)" />
+            {/each}
+          </svg>
+
+          <div class="pointer-events-none sticky left-0 h-full w-2 bg-background" aria-hidden="true">
+            {#each layout.rows as row, i (row.id)}
+              <div class={cn('absolute inset-x-0', rowTone(row), separated(row, i))} style="top:{row.y}px;height:{row.height}px"></div>
+            {/each}
+          </div>
+
+          {#each layout.rows as row (row.id)}
+            {#if row.kind === 'part' && row.line}
+              {@const started = row.part.state === 'started'}
+              {@const top = row.y + row.height - 8}
+              <div
+                class={cn('pointer-events-none absolute h-1 rounded-full', started ? 'rounded-r-none bg-brand/30' : 'bg-ink/25')}
+                style="left:{row.x}px;top:{top}px;width:{row.line.width}px"
+              ></div>
+              {#if started}
+                <div class="pointer-events-none absolute h-1 bg-brand/30" style="left:{row.x + row.line.width}px;top:{top}px;{FADE}"></div>
+              {/if}
+            {/if}
           {/each}
 
           {#if layout.now}
             <div class="pointer-events-none absolute inset-y-0 z-[12] w-0.5 -translate-x-1/2 bg-ink" style:left="{layout.now.x}px"></div>
           {/if}
 
-          <svg
-            class={cn('pointer-events-none absolute inset-0 overflow-visible', layout.gaps.length && 'z-[11]')}
-            width={layout.pictureWidth}
-            height={layout.height}
-            aria-hidden="true"
-          >
-            <defs>
-              {#each [['quiet', 'var(--dt-neutral-500)'], ['strong', 'var(--dt-ink)'], ['conflict', 'var(--dt-red-600)']] as [id, color] (id)}
-                <marker id="{uid}-arrow-{id}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto">
-                  <path d="M1 1 L7 4 L1 7" fill="none" stroke={color} stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
-                </marker>
-              {/each}
-            </defs>
-            {#each layout.links as link (link.from + '>' + link.to)}
-              {@const lit = (link.from === focusId || link.to === focusId) && !!related}
-              {@const kind = link.conflict ? 'conflict' : lit ? 'strong' : 'quiet'}
-              <path
-                d={link.d}
-                fill="none"
-                stroke={kind === 'conflict' ? 'var(--dt-red-600)' : kind === 'strong' ? 'var(--dt-ink)' : 'var(--dt-neutral-500)'}
-                stroke-width={lit ? 2.5 : 1.75}
-                stroke-dasharray={link.conflict ? '4 3' : undefined}
-                marker-end="url(#{uid}-arrow-{kind})"
-                class="transition-opacity duration-150"
-                opacity={related && !lit ? 0.25 : 1}
-              />
+          <div class="pointer-events-none relative z-[13] grid h-full grid-cols-[auto] content-start justify-items-start" style="margin-top:-{layout.height}px">
+            {#each layout.rows as row (row.id)}
+              {#if row.kind === 'part'}
+                <span class="invisible col-start-1 row-start-1 h-0 self-start overflow-hidden pr-1 text-[0.8125rem] font-bold whitespace-nowrap" style="margin-left:{row.x}px" aria-hidden="true">
+                  {@render title(row)}
+                </span>
+                <div class="col-start-1 row-start-1 h-4 self-start" style="margin-left:{row.x}px;margin-top:{row.y + (row.line ? 8 : 10)}px;width:{Math.max(16, row.line?.width ?? 0)}px">
+                  <div class={cn('relative size-4', row.line && 'sticky left-2')}>
+                    <svelte:element
+                      this={row.folds ? 'button' : 'span'}
+                      type={row.folds ? 'button' : undefined}
+                      aria-expanded={row.folds ? row.open : undefined}
+                      onclick={row.folds ? () => toggle(row) : undefined}
+                      role={row.folds ? 'button' : 'presentation'}
+                      class={cn(
+                        'absolute top-0 left-0 block pr-1 text-left text-[0.8125rem] leading-4 font-bold whitespace-nowrap text-ink',
+                        row.tinted ? 'bg-sand-100' : 'bg-background',
+                        row.folds && 'pointer-events-auto cursor-pointer',
+                      )}
+                    >
+                      {@render title(row)}{#if row.line}<span class="sr-only">, {row.part.state}, {formatClock(row.line.start)} to {formatClock(row.line.end)}</span>{/if}
+                    </svelte:element>
+                  </div>
+                </div>
+              {/if}
             {/each}
-          </svg>
+          </div>
 
-          {#each layout.lanes as placedLane (placedLane.lane.id)}
-            {@const lane = placedLane.lane}
-            {#each placedLane.tasks as placed (placed.task.id)}
-              {@const task = placed.task}
-              {@const linked = !!lane.link && !onTaskSelect}
-              {@const shared = sharesLaneStop(placedLane)}
-              <Tooltip content={tip(placed)}>
-                {#snippet children({ props })}
-                  <svelte:element
-                    this={linked ? 'a' : 'button'}
-                    {...props}
-                    {...linked ? lane.link : { type: 'button' }}
-                    role={linked ? 'link' : 'button'}
-                    tabindex={shared ? -1 : 0}
-                    aria-hidden={shared ? 'true' : undefined}
-                    aria-label={describe(placed, lane.name)}
-                    aria-pressed={linked ? undefined : selectedId === task.id}
-                    aria-current={linked && lane.selected ? 'true' : undefined}
-                    class={cn(
-                      'absolute z-10 flex cursor-pointer items-center overflow-hidden rounded-md text-left text-caption font-semibold whitespace-nowrap no-underline',
-                      'transition-[opacity,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-                      placed.segments
-                        ? cn(
-                            'p-0',
-                            task.status === 'todo' && statusClass.todo,
-                            !task.status && 'border border-sand-500 bg-sand-200',
-                            task.status && task.status !== 'todo' && 'bg-background',
-                          )
-                        : cn(placed.width >= 24 && 'px-2.5', statusClass[task.status ?? 'todo']),
-                      conflicted.has(task.id) && 'ring-2 ring-destructive ring-offset-2 ring-offset-background',
-                      selectedId === task.id && 'shadow-md ring-2 ring-ink ring-offset-2 ring-offset-background',
-                      related && !related.has(task.id) && 'opacity-40',
-                    )}
-                    style="left:{placed.x}px;top:{placed.y}px;width:{placed.width}px;height:{metrics.barHeight}px"
-                    onmouseenter={() => {
-                      hoveredId = task.id
-                      hoveredLaneId = lane.id
-                    }}
-                    onmouseleave={leaveLane}
-                    onfocusin={() => (hoveredId = task.id)}
-                    onfocusout={() => (hoveredId = null)}
-                    onclick={() => onTaskSelect?.(task)}
-                  >
-                    {#if placed.segments && !task.status}
-                      <GanttSegments
-                        segments={placed.segments.map((s) => ({ kind: s.kind, left: `${s.x - 1}px`, width: `${s.width}px` }))}
-                      />
-                    {:else if placed.segments && task.status !== 'todo'}
-                      <GanttSegments
-                        status={task.status}
-                        segments={joinWorking(placed.segments).map((s) => ({ kind: s.kind, left: `${s.x}px`, width: `${s.width}px` }))}
-                      />
-                    {:else if !placed.segments && placed.label !== 'none'}
-                      <span class="truncate" style:max-width="{placed.labelRoom - 20}px">{task.name}</span>
-                    {/if}
-                  </svelte:element>
-                {/snippet}
-              </Tooltip>
-            {/each}
+          {#each layout.rows as row (row.id)}
+            {#if row.kind === 'worker'}
+              {@const shared = !!rowLink(row)}
+              {#each row.bars as placed (placed.bar.id)}
+                {@const { link, selected } = placed.bar}
+                {@const open = !placed.bar.end}
+                {@const tones = barTones(open)}
+                <Tooltip content={tip(placed)}>
+                  {#snippet children({ props })}
+                    <svelte:element
+                      this={link ? 'a' : 'span'}
+                      {...props}
+                      {...link ?? {}}
+                      role={link ? 'link' : 'img'}
+                      tabindex={shared ? -1 : 0}
+                      aria-hidden={shared ? 'true' : undefined}
+                      aria-label={describeBar(row, placed)}
+                      aria-current={link && selected ? 'true' : undefined}
+                      class={cn(
+                        'absolute z-10 overflow-hidden rounded-md bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                        open && 'rounded-r-none',
+                      )}
+                      style="left:{placed.x}px;top:{placed.y}px;width:{placed.width}px;height:{BAR_HEIGHT}px"
+                      onmouseenter={() => (hoveredId = row.id)}
+                      onmouseleave={() => (hoveredId = null)}
+                    >
+                      <span class={cn('absolute inset-0', tones.faded)}></span>
+                      {#each placed.working as stretch (stretch.x)}
+                        <span class={cn('absolute inset-y-0', tones.full)} style="left:{stretch.x}px;width:{stretch.width}px"></span>
+                      {/each}
+                    </svelte:element>
+                  {/snippet}
+                </Tooltip>
+                {#if open}
+                  <div
+                    class={cn('pointer-events-none absolute z-10', toneAtNow(placed))}
+                    style="left:{placed.x + placed.width}px;top:{placed.y}px;height:{BAR_HEIGHT}px;{FADE}"
+                  ></div>
+                {/if}
+              {/each}
+            {/if}
           {/each}
         </div>
       </div>
     </div>
   </div>
-
 </figure>
 
 <style>
