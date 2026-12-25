@@ -113,6 +113,7 @@ const TICK_SPACING = 90
 const TICK_LABEL_ROOM = 40
 const DAY_TICK_LABEL_ROOM = 84
 export const NOW_FLAG_ROOM = 88
+export const MIN_AXIS_WIDTH = 4096
 const TICK_MINUTES = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440]
 const DAY = 1440
 const labelWidth = (name: string) => name.length * 7.4 + 20
@@ -163,7 +164,7 @@ export function layoutGantt(
   m: Metrics,
   now?: string,
   gaps: GanttGap[] = [],
-  room = 0,
+  minAxisWidth = 0,
 ) {
   const pxPerMinute = m.slotWidth / m.slotMinutes
   const tickMinutes = TICK_MINUTES.find((i) => i * pxPerMinute >= TICK_SPACING) ?? DAY
@@ -209,7 +210,7 @@ export function layoutGantt(
   const nowAt = now ? parseTime(now) : null
   const placedNow = nowAt === null ? null : { x: x(nowAt), label: formatClock(nowAt) }
   const pictureWidth = Math.max(offset, placedNow ? placedNow.x + NOW_FLAG_ROOM : 0)
-  const width = Math.max(pictureWidth, room)
+  const width = Math.max(pictureWidth, minAxisWidth)
   if (width > offset) pieces.push(addPiece(cursor + (width - offset) / pxPerMinute, width - offset))
   const isGap = (p: Piece) => placedGaps.some((g) => g.x === p.x)
   const linear = pieces.filter((p) => !isGap(p))

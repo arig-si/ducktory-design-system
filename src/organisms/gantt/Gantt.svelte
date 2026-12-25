@@ -10,6 +10,7 @@
     formatDate,
     joinWorking,
     layoutGantt,
+    MIN_AXIS_WIDTH,
     NOW_FLAG_ROOM,
     segmentLabel,
     summarizeSegments,
@@ -58,8 +59,7 @@
 
   const labels = $derived({ ...segmentLabel, ...segmentLabels })
   const metrics = $derived({ slotMinutes, slotWidth, rowHeight: 44, barHeight: 30, gapWidth: 72 })
-  let room = $state(0)
-  const layout = $derived(layoutGantt(lanes, tasks, metrics, now, gaps, room))
+  const layout = $derived(layoutGantt(lanes, tasks, metrics, now, gaps, MIN_AXIS_WIDTH))
   const byId = $derived(new Map(tasks.map((t) => [t.id, t])))
   const detailed = $derived(layout.lanes.some(({ lane }) => lane.detail !== undefined || lane.mark !== undefined))
 
@@ -211,11 +211,11 @@
       {/each}
     </div>
 
-    <div bind:this={scroller} bind:clientWidth={room} class="min-w-0 flex-1 overflow-x-auto overscroll-x-contain focus-visible:-outline-offset-2" tabindex="0" role="region" aria-label="{label}, scrolls sideways">
+    <div bind:this={scroller} class="min-w-0 flex-1 overflow-x-auto overscroll-x-contain focus-visible:-outline-offset-2" tabindex="0" role="region" aria-label="{label}, scrolls sideways">
       <div class="relative min-w-full" style:width="{layout.pictureWidth}px">
-        <div class="relative h-14 border-b-2 border-sand-200">
+        <div class="relative h-14 overflow-x-clip border-b-2 border-sand-200">
           {#each layout.days as day (day.x)}
-            <div class="absolute top-0 h-7 overflow-clip border-l border-sand-300 first:border-l-0" style:left="{day.x}px" style:width="{day.width}px">
+            <div class="absolute top-0 h-7 overflow-clip border-l border-sand-300 first:border-l-0" style:left="{day.x}px" style:width="{day.width}px" aria-hidden={day.x < layout.pictureWidth ? undefined : 'true'}>
               <span class="sticky left-0 inline-block px-2 pt-1.5 text-xs font-semibold whitespace-nowrap text-muted-foreground">
                 {day.label}
               </span>
@@ -238,6 +238,7 @@
                 layout.now && tick.x > layout.now.x - 44 && tick.x < layout.now.x + 84 && 'text-transparent',
               )}
               style:left="{tick.x}px"
+              aria-hidden={tick.x < layout.pictureWidth ? undefined : 'true'}
             >
               {tick.label}
             </div>
@@ -283,19 +284,21 @@
             ></svelte:element>
           {/each}
 
-          {#each layout.linear as piece (piece.x)}
-            <div
-              class="pointer-events-none absolute inset-y-0"
-              style:left="{piece.x}px"
-              style:width="{piece.width}px"
-              style:background-image={pieceGrid}
-              style:background-size="{slotWidth}px 100%"
-              style:background-position-x="{gridOffset(piece.from)}px"
-            ></div>
-          {/each}
-          {#each layout.lines as line (line)}
-            <div class="pointer-events-none absolute inset-y-0 w-px bg-sand-300" style:left="{line}px"></div>
-          {/each}
+          <div class="pointer-events-none absolute inset-0 overflow-x-clip">
+            {#each layout.linear as piece (piece.x)}
+              <div
+                class="absolute inset-y-0"
+                style:left="{piece.x}px"
+                style:width="{piece.width}px"
+                style:background-image={pieceGrid}
+                style:background-size="{slotWidth}px 100%"
+                style:background-position-x="{gridOffset(piece.from)}px"
+              ></div>
+            {/each}
+            {#each layout.lines as line (line)}
+              <div class="absolute inset-y-0 w-px bg-sand-300" style:left="{line}px"></div>
+            {/each}
+          </div>
 
           {#each layout.gaps as gap (gap.x)}
             <div
@@ -316,7 +319,7 @@
 
           <svg
             class={cn('pointer-events-none absolute inset-0 overflow-visible', layout.gaps.length && 'z-[11]')}
-            width={layout.width}
+            width={layout.pictureWidth}
             height={layout.height}
             aria-hidden="true"
           >
