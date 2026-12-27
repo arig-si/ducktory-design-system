@@ -94,6 +94,8 @@ export const MIN_AXIS_WIDTH = 4096
 const BAR_ROW_HEIGHT = 32
 const PART_HEIGHT = 36
 const LINE_MIDDLE = 30
+const LINE_CAP = 2
+const ARROW_RUN = 10
 const GAP_WIDTH = 72
 const INSET = 3
 const MIN_BAR = 6
@@ -313,7 +315,7 @@ export function layoutGantt(
       const from = lines.get(id)
       if (!from) return []
       const start: Point = [from.x + from.line!.width, from.y + LINE_MIDDLE]
-      return [{ id: `${id}>${to.id}`, d: routeArrow(start, [to.x - 1, to.y + LINE_MIDDLE]) }]
+      return [{ id: `${id}>${to.id}`, d: routeArrow(from.x, start, [to.x - 1, to.y + LINE_MIDDLE]) }]
     }),
   )
 
@@ -379,14 +381,13 @@ function joinStretches(stretches: { x: number; width: number }[]) {
 
 type Point = [x: number, y: number]
 
-function routeArrow([x1, y1]: Point, [x2, y2]: Point): string {
-  if (x2 >= x1) {
-    const middle = x1 + Math.min(10, (x2 - x1) / 2)
-    return roundedPath([[x1, y1], [middle, y1], [middle, y2], [x2, y2]], 6)
-  }
-  const aside = 8
-  const between = y1 + (y2 > y1 ? 1 : -1) * (BAR_ROW_HEIGHT / 2)
-  return roundedPath([[x1, y1], [x1 + aside, y1], [x1 + aside, between], [x2 - aside, between], [x2 - aside, y2], [x2, y2]], 6)
+function routeArrow(left: number, [x1, y1]: Point, [x2, y2]: Point): string {
+  const down = y2 > y1 ? 1 : -1
+  const turn = Math.min(x1 + ARROW_RUN, x2 - ARROW_RUN)
+  if (turn >= x1) return roundedPath([[x1, y1], [turn, y1], [turn, y2], [x2, y2]], 6)
+  if (turn >= left + LINE_CAP) return roundedPath([[turn, y1 + down * LINE_CAP], [turn, y2], [x2, y2]], 6)
+  const between = y1 + down * (BAR_ROW_HEIGHT / 2)
+  return roundedPath([[x1, y1], [x1 + ARROW_RUN, y1], [x1 + ARROW_RUN, between], [turn, between], [turn, y2], [x2, y2]], 6)
 }
 
 function roundedPath(pts: Point[], r: number) {
