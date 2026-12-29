@@ -56,6 +56,7 @@
   })
 
   const HEADER_HEIGHT = 56
+  const SCROLL_STRIP = 14
   const FADE = 'width:31px;mask-image:linear-gradient(to right,black 3px,transparent)'
   const slotGrid = (shade: string) => `linear-gradient(to right, var(--dt-neutral-${shade}) 0 1px, transparent 1px)`
   const gridOffset = (from: number) => -((((from % slotMinutes) + slotMinutes) % slotMinutes) * layout.pxPerMinute)
@@ -227,7 +228,7 @@
           {/if}
         </div>
 
-        <div class="relative" style:height="{layout.height}px">
+        <div class="relative" style:height="{layout.height + SCROLL_STRIP}px">
           {#each layout.rows as row, i (row.id)}
             {@const link = rowLink(row)}
             {@const folds = row.kind === 'worker' && row.folds}
@@ -305,7 +306,7 @@
             <div class="pointer-events-none absolute inset-y-0 z-[12] w-0.5 -translate-x-1/2 bg-ink" style:left="{layout.now.x}px"></div>
           {/if}
 
-          <div class="pointer-events-none relative z-[13] grid h-full grid-cols-[auto] content-start justify-items-start" style="margin-top:-{layout.height}px">
+          <div class="pointer-events-none relative z-[13] grid h-full grid-cols-[auto] content-start justify-items-start" style="margin-top:-{layout.height + SCROLL_STRIP}px">
             {#each layout.rows as row (row.id)}
               {#if row.kind === 'part'}
                 <span class="invisible col-start-1 row-start-1 h-0 self-start overflow-hidden pr-1 text-[0.8125rem] font-bold whitespace-nowrap" style="margin-left:{row.x}px" aria-hidden="true">
