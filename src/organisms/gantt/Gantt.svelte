@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { HTMLAttributes } from 'svelte/elements'
+  import ScrollFrame from '../../atoms/scroll-frame/ScrollFrame.svelte'
   import Tooltip from '../../atoms/tooltip/Tooltip.svelte'
   import { cn } from '../../utils'
   import {
@@ -110,11 +111,7 @@
   {#if !row.line}<span class="inline-block w-1"></span>{/if}{#if row.folds}{@render chevron(row.open, 'mr-1')}{/if}{row.part.title}{#if row.note}<span class="ml-1.5 text-xs font-normal text-muted-foreground">{row.note}</span>{/if}
 {/snippet}
 
-<figure
-  aria-label={label}
-  class={cn('m-0 max-w-full min-w-0 overflow-clip rounded-xl border-2 border-sand-200 bg-background', className)}
-  {...rest}
->
+<ScrollFrame element="figure" aria-label={label} class={cn('m-0', className)} {...rest}>
   {#if layout.gaps.length}
     <ul class="sr-only" aria-label="Idle time">
       {#each layout.gaps as gap (gap.x)}
@@ -175,7 +172,7 @@
       {/each}
     </div>
 
-    <div bind:this={scroller} class="min-w-0 flex-1 overflow-x-auto overflow-y-hidden overscroll-x-contain focus-visible:-outline-offset-2" tabindex="0" role="region" aria-label="{label}, scrolls sideways">
+    <div bind:this={scroller} class="min-w-0 flex-1 overflow-x-auto overflow-y-hidden overscroll-x-contain" tabindex="0" role="region" aria-label="{label}, scrolls sideways" data-scroll-area>
       <div class="relative w-max" style:min-width="max(100%, {layout.pictureWidth}px)">
         <div class="relative h-14 overflow-x-clip border-b-2 border-sand-200">
           {#each layout.days as day (day.x)}
@@ -380,7 +377,7 @@
       </div>
     </div>
   </div>
-</figure>
+</ScrollFrame>
 
 <style>
   .now-flag {
