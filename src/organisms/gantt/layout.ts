@@ -27,6 +27,7 @@ export interface GanttWorker {
 export type GanttPart = {
   id: string
   title: string
+  note?: string
   after?: string[]
   workers?: GanttWorker[]
 } & ({ state: 'planned' } | { state: 'started'; start: string } | { state: 'done' | 'cancelled'; start: string; end: string })
@@ -288,11 +289,12 @@ export function layoutGantt(
   const placePart = (row: PartRow, y: number): PlacedPart => {
     const { part } = row
     const placed = { ...row, y, height: PART_HEIGHT }
-    if (part.state === 'planned') return { ...placed, x: x(horizon) + 1, line: null, note: waitsFor(part, titles) }
+    const note = (state: string) => [state, row.open && part.note].filter(Boolean).join(' · ')
+    if (part.state === 'planned') return { ...placed, x: x(horizon) + 1, line: null, note: note(waitsFor(part, titles)) }
     const start = parseTime(part.start)
     const end = part.state === 'started' ? horizon : parseTime(part.end)
     const line = extent(start, end)
-    return { ...placed, x: line.x, line: { width: line.width, start, end }, note: part.state === 'cancelled' ? 'cancelled' : '' }
+    return { ...placed, x: line.x, line: { width: line.width, start, end }, note: note(part.state === 'cancelled' ? 'cancelled' : '') }
   }
 
   const rows: PlacedRow[] = []
