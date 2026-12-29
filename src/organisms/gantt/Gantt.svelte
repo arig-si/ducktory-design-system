@@ -323,7 +323,7 @@
                         row.folds && 'pointer-events-auto cursor-pointer',
                       )}
                     >
-                      {@render title(row)}{#if row.line}<span class="sr-only">{row.note ? '' : `, ${row.part.state}`}, {formatClock(row.line.start)} to {formatClock(row.line.end)}</span>{/if}
+                      {@render title(row)}{#if row.line}<span class="sr-only">{row.part.state === 'cancelled' ? '' : `, ${row.part.state}`}, {formatClock(row.line.start)} to {formatClock(row.line.end)}</span>{/if}
                     </svelte:element>
                   </div>
                 </div>
